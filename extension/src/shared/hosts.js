@@ -10,6 +10,9 @@
  */
 
 const SCHEME = /^([a-z][a-z0-9+.-]*):\/\//i;
+// What a parsed hostname may look like: a name (international names
+// arrive as punycode) or a bracketed IPv6 literal.
+const HOSTNAME = /^(\[[0-9a-f:.]+\]|[a-z0-9_]([a-z0-9_.-]*[a-z0-9_])?\.?)$/;
 
 /**
  * Parse something a user typed (or pasted) into a server field.
@@ -30,13 +33,18 @@ export function parseServerInput(raw) {
     input = input.slice(scheme[0].length);
   }
 
+  // URL parsers differ on what they tolerate in a host (Chrome escapes a
+  // space where others throw), so rule out the obvious junk first and
+  // check the parsed hostname afterwards.
+  if (/\s/.test(input)) return null;
+
   let url;
   try {
     url = new URL(`${protocol ?? 'http'}://${input}`);
   } catch {
     return null;
   }
-  if (!url.hostname) return null;
+  if (!HOSTNAME.test(url.hostname)) return null;
 
   // A bare "example.com:443" can only mean HTTPS.
   if (!protocol && url.port === '443') protocol = 'https';

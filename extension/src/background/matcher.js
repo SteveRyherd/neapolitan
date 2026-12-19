@@ -38,7 +38,9 @@ function rank(tab, server) {
  *
  * @param {string} host - the tab's `URL.host` (hostname plus optional :port)
  * @param {Array} environments - the configured environments list
- * @returns {Object|undefined} { name, index, type, host, protocol } of the match
+ * @returns {Object|undefined} { name, index, serverIndex, type, label,
+ *   host, protocol } of the match — `index` is the environment's position
+ *   in the list, `serverIndex` the server's position within it
  */
 export function getEnvironmentServer(host, environments) {
   if (!host) return undefined;
@@ -51,14 +53,14 @@ export function getEnvironmentServer(host, environments) {
   let bestLength = 0;
 
   (environments ?? []).forEach((environment, index) => {
-    for (const server of environment.servers ?? []) {
+    (environment.servers ?? []).forEach((server, serverIndex) => {
       const parsed = parseServerInput(server.host);
-      if (!parsed) continue;
+      if (!parsed) return;
 
       const parts = splitHostPort(parsed.host);
       const name = stripWww(parts.name);
       const score = rank(tab, { name, port: parts.port });
-      if (!score) continue;
+      if (!score) return;
 
       if (score > bestRank || (score === bestRank && name.length > bestLength)) {
         bestRank = score;
@@ -66,36 +68,25 @@ export function getEnvironmentServer(host, environments) {
         best = {
           name: environment.name,
           index,
+          serverIndex,
           type: server.type,
+          label: server.label,
           host: parsed.host,
           protocol: server.protocol ?? parsed.protocol ?? undefined,
         };
       }
-    }
+    });
   });
 
   return best;
 }
 
-/**
- * One server per type, so the popup never shows two "Development" buttons
- * even if stored data somehow holds two.
- */
-function dedupeByType(servers) {
-  const seen = new Set();
-  return (servers ?? []).filter((server) => {
-    if (seen.has(server.type)) return false;
-    seen.add(server.type);
-    return true;
-  });
-}
-
 /** Servers of the environment at `index` (as returned in a match). */
 export function getServersAt(index, environments) {
-  return dedupeByType(environments?.[index]?.servers);
+  return environments?.[index]?.servers ?? [];
 }
 
 /** Servers of the first environment with this name. Prefer getServersAt. */
 export function getServers(environmentName, environments) {
-  return dedupeByType(environments.find((e) => e.name === environmentName)?.servers);
+  return environments.find((e) => e.name === environmentName)?.servers ?? [];
 }

@@ -8,6 +8,7 @@
 
 import { IconSetRegistry } from '../shared/iconSetRegistry.js';
 import { isHttpUrl } from '../shared/hosts.js';
+import { typeName } from '../shared/servers.js';
 import { getEnvironmentServer } from './matcher.js';
 import { ready, state } from './state.js';
 
@@ -19,7 +20,8 @@ const EMOJI = {
 
 function tooltipFor(matchingServer, settings) {
   if (!matchingServer) return 'No Environment Match';
-  const name = matchingServer.type.charAt(0).toUpperCase() + matchingServer.type.slice(1);
+  const label = matchingServer.label?.trim();
+  const name = label ? `${label} (${typeName(matchingServer.type)})` : typeName(matchingServer.type);
   const emoji = settings.showEmojiIcons ? EMOJI[matchingServer.type] : undefined;
   return emoji ? `Currently Viewing: ${name} (${emoji})` : `Currently Viewing: ${name}`;
 }

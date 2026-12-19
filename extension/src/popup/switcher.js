@@ -9,17 +9,12 @@ import ThemeManager from '../shared/theme-manager.js';
 import { Messages } from '../shared/messages.js';
 import { buildSwitchURL } from '../shared/rewrite.js';
 import { isHttpUrl } from '../shared/hosts.js';
+import { serverLabel } from '../shared/servers.js';
 
 const EMOJI = {
   development: '🍫',
   staging:     '🍓',
   production:  '🍦',
-};
-
-const ENV_DISPLAY_NAMES = {
-  development: 'Development',
-  staging:     'Staging',
-  production:  'Production',
 };
 
 const TEXT_INDICATOR = {
@@ -91,9 +86,10 @@ function loadStateForTab(tabId) {
 function displayEnvironmentServers(servers, currentServer, currentURL) {
   ThemeManager.applyEnvironmentStyling(currentServer.type);
 
-  // Head the popup with the environment type — users want to see at a
+  // Head the popup with where the tab is now — users want to see at a
   // glance whether they're on Production, Staging, or Development.
-  setTitle(ENV_DISPLAY_NAMES[currentServer.type] ?? currentServer.name);
+  const current = servers?.[currentServer.serverIndex] ?? currentServer;
+  setTitle(serverLabel(current, servers ?? []));
 
   const linkList = document.getElementById('link-list');
   linkList.innerHTML = '';
@@ -103,21 +99,23 @@ function displayEnvironmentServers(servers, currentServer, currentURL) {
   // Skip servers with an empty host - those are placeholders created when
   // the user runs the "Create configuration" flow but hasn't filled in
   // the other side yet. Rendering them would crash on URL construction.
-  const renderable = servers.filter((s) => s.host?.trim());
-
-  for (const server of renderable) {
+  servers.forEach((server, index) => {
+    if (!server.host?.trim()) return;
     try {
-      linkList.appendChild(renderServerLink(server, currentServer, currentURL));
+      const link = renderServerLink(server, serverLabel(server, servers), currentURL);
+      // Several servers can share a type, so "active" is this exact server.
+      if (index === currentServer.serverIndex) link.querySelector('a').classList.add('active');
+      linkList.appendChild(link);
     } catch (error) {
       // One unreadable host shouldn't take the other buttons down with it.
       console.error('Skipping server with invalid host:', server.host, error);
     }
-  }
+  });
 
   linkList.appendChild(renderEditConfigLink(currentServer));
 }
 
-function renderServerLink(server, currentServer, currentURL) {
+function renderServerLink(server, label, currentURL) {
   const li = document.createElement('li');
   const link = document.createElement('a');
 
@@ -129,7 +127,7 @@ function renderServerLink(server, currentServer, currentURL) {
 
   content.appendChild(renderBadge(server.type));
   const nameSpan = document.createElement('span');
-  nameSpan.textContent = server.type.charAt(0).toUpperCase() + server.type.slice(1);
+  nameSpan.textContent = label;
   content.appendChild(nameSpan);
 
   link.appendChild(content);
@@ -140,10 +138,6 @@ function renderServerLink(server, currentServer, currentURL) {
   link.dataset.url = targetUrl;
   link.addEventListener('click', loadEnvironment);
   link.addEventListener('auxclick', loadEnvironment); // middle-click
-
-  if (currentServer.type === server.type) {
-    link.classList.add('active');
-  }
 
   li.appendChild(link);
   return li;

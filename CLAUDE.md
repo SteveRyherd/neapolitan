@@ -45,7 +45,7 @@ Persistent state lives in `chrome.storage.local` under two keys: `environments` 
 
 ### Stored servers and host input
 
-A server is `{ type, host, protocol? }`: `host` is a lowercase `hostname[:port]`, `protocol` is set only when the user typed a scheme. The options page cleans input through `parseServerInput()` in `shared/hosts.js` on save (accepts a pasted URL, drops the path, lowercases). Data saved by 1.0.x holds the raw typed string in `host`, so the matcher and rewriter also run every stored host through `parseServerInput()` — don't compare `server.host` directly. Paths are not part of matching.
+A server is `{ type, host, protocol?, label? }`: `host` is a lowercase `hostname[:port]`, `protocol` is set only when the user typed a scheme, and `label` is an optional display name. An environment holds **any number** of servers, in the order the user arranged them, and several may share a `type`. `type` is one of the three flavours (development / staging / production) and decides colour, icon, and which shortcut reaches the server — it is not a unique key, so identify a server by its position (`serverIndex` in a match), never by type. Data from 1.0.x (at most one server per type, no labels) is already valid in this shape; there is no migration. Display names and shortcut targets come from `serverLabel()` and `pickShortcutTarget()` in `shared/servers.js`. The options page cleans input through `parseServerInput()` in `shared/hosts.js` on save (accepts a pasted URL, drops the path, lowercases). Data saved by 1.0.x holds the raw typed string in `host`, so the matcher and rewriter also run every stored host through `parseServerInput()` — don't compare `server.host` directly. Paths are not part of matching.
 
 The default environments list lives in `background/defaultEnvironments.js`.
 
@@ -56,6 +56,8 @@ The default environments list lives in `background/defaultEnvironments.js`.
 ### Keyboard shortcut commands
 
 `manifest.json` only declares three commands (`switch-to-development` / `staging` / `production` plus `_execute_action`), but `background.js`'s `onCommand` handler also accepts older/alternate names (`switch-to-environment-1..3`, `alt-d-development`, `alt-c-development`, `alt-v-production`, `alt-p-production`) for the four shortcut schemes documented in `.github/KEYBOARD_SHORTCUTS.md`. Users bind whichever they want at `chrome://extensions/shortcuts` — the manifest only suggests defaults.
+
+A shortcut targets a *type*: it goes to the first server of that type in the environment, and if the tab is already on a server of that type it moves to the next one, so repeating it cycles through them.
 
 ## Repo layout gotchas
 

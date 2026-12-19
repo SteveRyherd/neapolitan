@@ -7,12 +7,12 @@ import { ThemeRegistry } from '../shared/themeRegistry.js';
 import { EnvironmentsStore } from '../shared/environmentsStore.js';
 import { parseServerInput, displayServer } from '../shared/hosts.js';
 import { DEFAULT_ENVIRONMENTS } from '../background/defaultEnvironments.js';
+import { SERVER_TYPES, TYPE_NAMES, serverLabel } from '../shared/servers.js';
 
-const SERVER_TYPES = ['development', 'staging', 'production'];
-const TYPE_LABEL = {
-  development: 'Development',
-  staging: 'Staging',
-  production: 'Production',
+const HOST_PLACEHOLDER = {
+  development: 'localhost:3000',
+  staging: 'https://staging.example.com',
+  production: 'example.com',
 };
 
 // Global state
@@ -124,10 +124,17 @@ function setupEventListeners() {
   themeSelector.addEventListener('change', updateThemePreview);
   showEmoji.addEventListener('change', updatePopupPreview);
 
-  // Track unsaved-changes in the environment form.
-  document.querySelectorAll('#environment-form input').forEach((input) => {
-    input.addEventListener('input', () => { hasUnsavedChanges = true; });
+  document.getElementById('add-server-button').addEventListener('click', () => {
+    const row = addServerRow({ type: nextUnusedType(), host: '' });
+    row.querySelector('.server-host').focus();
+    hasUnsavedChanges = true;
   });
+
+  // Track unsaved changes in the environment form. Delegated, because
+  // server rows come and go.
+  const form = document.getElementById('environment-form');
+  form.addEventListener('input', () => { hasUnsavedChanges = true; });
+  form.addEventListener('change', () => { hasUnsavedChanges = true; });
 
   window.addEventListener('beforeunload', (e) => {
     if (hasUnsavedChanges) {
@@ -215,12 +222,95 @@ function selectEnvironment(index) {
 
   const environment = environments[index];
   document.getElementById('project-name').value = environment.name;
-  for (const type of SERVER_TYPES) {
-    const server = environment.servers.find((s) => s.type === type);
-    document.getElementById(`${type}-server`).value = server ? displayServer(server) : '';
-  }
+  renderServerRows(environment.servers);
 
   hasUnsavedChanges = false;
+}
+
+// ---------- Server rows ----------
+
+function renderServerRows(servers) {
+  document.getElementById('server-rows').innerHTML = '';
+  const list = servers?.length ? servers : [{ type: 'development', host: '' }];
+  list.forEach((server) => addServerRow(server));
+}
+
+/** The first type no row uses yet, so "+ Add server" starts somewhere useful. */
+function nextUnusedType() {
+  const used = new Set(
+    [...document.querySelectorAll('#server-rows .server-type')].map((select) => select.value),
+  );
+  return SERVER_TYPES.find((type) => !used.has(type)) ?? 'staging';
+}
+
+function addServerRow(server) {
+  const row = document.createElement('div');
+  row.className = 'server-row';
+
+  const type = document.createElement('select');
+  type.className = 'server-type settings-select';
+  type.setAttribute('aria-label', 'Type');
+  for (const value of SERVER_TYPES) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = TYPE_NAMES[value];
+    type.appendChild(option);
+  }
+  type.value = SERVER_TYPES.includes(server.type) ? server.type : 'development';
+
+  const label = document.createElement('input');
+  label.type = 'text';
+  label.className = 'server-label';
+  label.placeholder = 'Label';
+  label.setAttribute('aria-label', 'Label');
+  label.value = server.label ?? '';
+
+  const host = document.createElement('input');
+  host.type = 'text';
+  host.className = 'server-host';
+  host.setAttribute('aria-label', 'Host');
+  host.spellcheck = false;
+  host.autocapitalize = 'off';
+  host.autocomplete = 'off';
+  host.value = server.host ? displayServer(server) : '';
+  const syncPlaceholder = () => { host.placeholder = HOST_PLACEHOLDER[type.value]; };
+  type.addEventListener('change', syncPlaceholder);
+  syncPlaceholder();
+
+  const rows = document.getElementById('server-rows');
+  const rowButton = (text, title, onClick) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary-button row-button';
+    button.textContent = text;
+    button.title = title;
+    button.setAttribute('aria-label', title);
+    button.addEventListener('click', () => {
+      onClick();
+      hasUnsavedChanges = true;
+      updateRowButtons();
+    });
+    return button;
+  };
+  const up = rowButton('↑', 'Move up', () => rows.insertBefore(row, row.previousElementSibling));
+  up.classList.add('move-up');
+  const down = rowButton('↓', 'Move down', () => rows.insertBefore(row.nextElementSibling, row));
+  down.classList.add('move-down');
+  const remove = rowButton('×', 'Remove server', () => row.remove());
+
+  row.append(type, label, host, up, down, remove);
+  rows.appendChild(row);
+  updateRowButtons();
+  return row;
+}
+
+/** The first row can't move up and the last can't move down. */
+function updateRowButtons() {
+  const rows = [...document.querySelectorAll('#server-rows .server-row')];
+  rows.forEach((row, index) => {
+    row.querySelector('.move-up').disabled = index === 0;
+    row.querySelector('.move-down').disabled = index === rows.length - 1;
+  });
 }
 
 /** "New Environment", then "New Environment 2", … so names stay distinct. */
@@ -267,46 +357,55 @@ function saveCurrentEnvironment() {
   }
 
   // Clean up what was typed: a pasted URL, a trailing slash, or capitals
-  // all reduce to a plain host[:port], with the scheme remembered.
+  // all reduce to a plain host[:port], with the scheme remembered. Rows
+  // left without an address are dropped.
   const servers = [];
-  const pathDropped = [];
-  for (const type of SERVER_TYPES) {
-    const value = document.getElementById(`${type}-server`).value.trim();
+  let pathDropped = false;
+  for (const row of document.querySelectorAll('#server-rows .server-row')) {
+    const type = row.querySelector('.server-type').value;
+    const label = row.querySelector('.server-label').value.trim();
+    const hostInput = row.querySelector('.server-host');
+    const value = hostInput.value.trim();
     if (!value) continue;
 
+    const rowName = label || TYPE_NAMES[type];
     const parsed = parseServerInput(value);
     if (!parsed) {
-      showStatus(`${TYPE_LABEL[type]}: "${value}" isn't a valid host. Use something like example.com or localhost:3000`, true);
+      hostInput.focus();
+      showStatus(`${rowName}: "${value}" isn't a valid host. Use something like example.com or localhost:3000`, true);
       return;
     }
     const clash = servers.find((s) => s.host === parsed.host);
     if (clash) {
-      showStatus(`${TYPE_LABEL[clash.type]} and ${TYPE_LABEL[type]} are both ${parsed.host}. Each needs its own host`, true);
+      hostInput.focus();
+      showStatus(`${serverLabel(clash)} and ${rowName} are both ${parsed.host}. Each server needs its own host`, true);
       return;
     }
-    if (parsed.hadPath) pathDropped.push(TYPE_LABEL[type]);
+    if (parsed.hadPath) pathDropped = true;
 
     const server = { type, host: parsed.host };
     if (parsed.protocol) server.protocol = parsed.protocol;
+    if (label) server.label = label;
     servers.push(server);
   }
 
-  const env = environments[currentEnvironmentIndex];
+  const savedIndex = currentEnvironmentIndex;
+  const env = environments[savedIndex];
   env.name = name;
   env.servers = servers;
 
   EnvironmentsStore.save(environments).then(() => {
-    hasUnsavedChanges = false;
     populateEnvironmentList();
+    // "Save before switching?" saves one environment while another is
+    // being opened; don't write this one's values over the new form.
+    if (currentEnvironmentIndex !== savedIndex) return;
+    hasUnsavedChanges = false;
     originalEnvironmentData = JSON.parse(JSON.stringify(env));
     // Show the cleaned-up values so what's on screen is what was saved.
-    for (const type of SERVER_TYPES) {
-      const server = servers.find((s) => s.type === type);
-      document.getElementById(`${type}-server`).value = server ? displayServer(server) : '';
-    }
+    renderServerRows(servers);
     showStatus(
-      pathDropped.length
-        ? `Environment saved. Only the host is used, so the path was removed from ${pathDropped.join(' and ')}`
+      pathDropped
+        ? 'Environment saved. Only the host is used, so paths were removed'
         : 'Environment saved',
     );
   });

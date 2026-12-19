@@ -9,6 +9,7 @@
 
 import { isHttpUrl } from '../shared/hosts.js';
 import { buildSwitchURL } from '../shared/rewrite.js';
+import { pickShortcutTarget } from '../shared/servers.js';
 import { getEnvironmentServer, getServersAt } from './matcher.js';
 import { ready, state } from './state.js';
 
@@ -47,11 +48,12 @@ export async function handleCommand(command) {
       const url = new URL(tab.url);
       const matchingServer = getEnvironmentServer(url.host, state.environments);
       if (!matchingServer) return;
-      if (matchingServer.type === targetType) return; // already there
 
+      // First server of the target type; if the tab is already on one,
+      // the next of that type, so repeating the shortcut cycles them.
       const servers = getServersAt(matchingServer.index, state.environments);
-      const targetServer = servers.find((s) => s.type === targetType);
-      if (!targetServer?.host) return;
+      const targetServer = pickShortcutTarget(servers, matchingServer.serverIndex, targetType);
+      if (!targetServer) return;
 
       chrome.tabs.update(tab.id, { url: buildSwitchURL(tab.url, targetServer) });
     } catch (error) {

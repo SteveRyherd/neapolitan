@@ -63,3 +63,7 @@ Here are four shortcut schemes we recommend:
 - Memorize one scheme and stick with it for the best results
 - The scheme you choose might depend on your keyboard layout or personal preference
 - For most users, we recommend "The Classic" scheme as it's ergonomic and intuitive
+
+## Projects with several servers of one type
+
+A shortcut goes to the first server of its type in the project. If the tab is already on a server of that type, the shortcut moves to the next one, so pressing it repeatedly steps through, for example, every staging server.

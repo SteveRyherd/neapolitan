@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- A project can now have any number of servers, not just one each of Development, Staging and Production. Each server has a type (which sets its colour, icon and shortcut), an optional label shown in the popup, and can be reordered or removed
+- Keyboard shortcuts cycle: pressing the Staging shortcut while already on a staging server moves to the next staging server in the project
+- The popup highlights the exact server the tab is on and is headed with that server's label
+
 ### Fixed
 - Saved environments could be wiped: opening the options page just after the browser had been idle showed an empty list, and saving then replaced the stored configuration
 - Keyboard shortcuts and the popup sometimes did nothing, or reported "No matching environment", on first use after the browser had been idle

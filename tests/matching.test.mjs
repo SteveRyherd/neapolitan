@@ -22,10 +22,13 @@ test('parseServerInput cleans up what users type', () => {
   assert.deepEqual(parseServerInput('https://stage.example.com:8443/app?x=1'), { host: 'stage.example.com:8443', protocol: 'https', hadPath: true });
   assert.deepEqual(parseServerInput('example.com:443'), { host: 'example.com:443', protocol: 'https', hadPath: false });
   assert.equal(parseServerInput('[::1]:3000').host, '[::1]:3000');
+  assert.equal(parseServerInput('my_app.test').host, 'my_app.test');
+  assert.equal(parseServerInput('192.168.1.10:8080').host, '192.168.1.10:8080');
+  assert.equal(parseServerInput('münchen.example').host, 'xn--mnchen-3ya.example');
 });
 
 test('parseServerInput rejects empty and non-web input', () => {
-  for (const bad of ['', '   ', null, undefined, 'ftp://example.com', 'not a host', 'http://']) {
+  for (const bad of ['', '   ', null, undefined, 'ftp://example.com', 'not a host', 'http://', 'exa mple.com', 'a%20b.com', '-', 'example.com,other.com']) {
     assert.equal(parseServerInput(bad), null, String(bad));
   }
 });
