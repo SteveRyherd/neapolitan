@@ -6,7 +6,7 @@
 
 [![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-install-FAF3E3?style=flat-square&labelColor=2B1810)](https://chromewebstore.google.com/detail/neapolitan-domain-switcher/pbmeeanefgoglnbaikepdhmdjhohodbc)
 [![License: MIT](https://img.shields.io/badge/license-MIT-6B4226?style=flat-square)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.1-C97084?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.0-C97084?style=flat-square)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/site-neapolitan.page-F4E4C1?style=flat-square&labelColor=2B1810)](https://neapolitan.page)
 
 A browser extension that switches the page you're on between development, staging, and production — preserving the path, query string, and hash. So you can compare environments without losing your place.

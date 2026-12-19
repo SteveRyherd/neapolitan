@@ -1,7 +1,7 @@
 {
   "name": "Neapolitan Domain Switcher",
   "manifest_version": 3,
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Switch between development, staging, and production environments easily",
   "author": "Steve Ryherd",
   "homepage_url": "https://neapolitan.page",
