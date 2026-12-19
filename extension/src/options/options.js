@@ -3,15 +3,24 @@
  */
 
 import ThemeManager from '../shared/theme-manager.js';
-import { Messages } from '../shared/messages.js';
 import { ThemeRegistry } from '../shared/themeRegistry.js';
 import { EnvironmentsStore } from '../shared/environmentsStore.js';
+import { parseServerInput, displayServer } from '../shared/hosts.js';
+import { DEFAULT_ENVIRONMENTS } from '../background/defaultEnvironments.js';
+
+const SERVER_TYPES = ['development', 'staging', 'production'];
+const TYPE_LABEL = {
+  development: 'Development',
+  staging: 'Staging',
+  production: 'Production',
+};
 
 // Global state
 let environments = [];
 let currentEnvironmentIndex = -1;
 let hasUnsavedChanges = false;
 let originalEnvironmentData = null;
+let statusTimer = null;
 
 document.addEventListener('DOMContentLoaded', initialize);
 
@@ -24,15 +33,17 @@ async function initialize() {
 
   populateThemeSelector();
 
-  chrome.runtime.sendMessage({ action: Messages.GET_ENVIRONMENTS }, (loadedEnvironments) => {
-    environments = loadedEnvironments ?? [];
-    populateEnvironmentList();
-    checkPendingConfigActions();
-    loadSettings();
-    setupEventListeners();
-    setupTabNavigation();
-    updateShortcutKeyLabels();
-  });
+  // Read storage directly rather than asking the service worker. This
+  // page writes the whole list back on every save, so starting from
+  // anything but the stored list would overwrite the user's configuration.
+  const stored = await EnvironmentsStore.load();
+  environments = structuredClone(stored ?? DEFAULT_ENVIRONMENTS);
+  populateEnvironmentList();
+  checkPendingConfigActions();
+  loadSettings();
+  setupEventListeners();
+  setupTabNavigation();
+  updateShortcutKeyLabels();
 
   chrome.storage.onChanged.addListener((changes, namespace) => {
     if (namespace === 'local' && changes.pendingConfigAction) {
@@ -115,8 +126,7 @@ function setupEventListeners() {
 
   // Track unsaved-changes in the environment form.
   document.querySelectorAll('#environment-form input').forEach((input) => {
-    input.addEventListener('change', () => { hasUnsavedChanges = true; });
-    input.addEventListener('keyup', () => { hasUnsavedChanges = true; });
+    input.addEventListener('input', () => { hasUnsavedChanges = true; });
   });
 
   window.addEventListener('beforeunload', (e) => {
@@ -141,7 +151,11 @@ function checkPendingConfigActions() {
       if (action.action === 'create') {
         createConfigFromHostname(action.hostname, action.url);
       } else if (action.action === 'edit') {
-        const envIndex = environments.findIndex((env) => env.name === action.environmentName);
+        // Prefer the index the popup matched; fall back to the name.
+        const byIndex = environments[action.environmentIndex]?.name === action.environmentName;
+        const envIndex = byIndex
+          ? action.environmentIndex
+          : environments.findIndex((env) => env.name === action.environmentName);
         if (envIndex !== -1) {
           setTimeout(() => {
             currentEnvironmentIndex = envIndex;
@@ -201,15 +215,21 @@ function selectEnvironment(index) {
 
   const environment = environments[index];
   document.getElementById('project-name').value = environment.name;
-  document.getElementById('development-server').value = serverHost(environment, 'development');
-  document.getElementById('staging-server').value = serverHost(environment, 'staging');
-  document.getElementById('production-server').value = serverHost(environment, 'production');
+  for (const type of SERVER_TYPES) {
+    const server = environment.servers.find((s) => s.type === type);
+    document.getElementById(`${type}-server`).value = server ? displayServer(server) : '';
+  }
 
   hasUnsavedChanges = false;
 }
 
-function serverHost(environment, type) {
-  return environment.servers.find((s) => s.type === type)?.host ?? '';
+/** "New Environment", then "New Environment 2", … so names stay distinct. */
+function uniqueEnvironmentName(base) {
+  const taken = new Set(environments.map((e) => e.name));
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base} ${n}`)) n += 1;
+  return `${base} ${n}`;
 }
 
 function addNewEnvironment() {
@@ -222,7 +242,7 @@ function addNewEnvironment() {
   }
 
   environments.push({
-    name: 'New Environment',
+    name: uniqueEnvironmentName('New Environment'),
     servers: [
       { type: 'development', host: '' },
       { type: 'production',  host: '' },
@@ -246,19 +266,49 @@ function saveCurrentEnvironment() {
     return;
   }
 
+  // Clean up what was typed: a pasted URL, a trailing slash, or capitals
+  // all reduce to a plain host[:port], with the scheme remembered.
+  const servers = [];
+  const pathDropped = [];
+  for (const type of SERVER_TYPES) {
+    const value = document.getElementById(`${type}-server`).value.trim();
+    if (!value) continue;
+
+    const parsed = parseServerInput(value);
+    if (!parsed) {
+      showStatus(`${TYPE_LABEL[type]}: "${value}" isn't a valid host. Use something like example.com or localhost:3000`, true);
+      return;
+    }
+    const clash = servers.find((s) => s.host === parsed.host);
+    if (clash) {
+      showStatus(`${TYPE_LABEL[clash.type]} and ${TYPE_LABEL[type]} are both ${parsed.host}. Each needs its own host`, true);
+      return;
+    }
+    if (parsed.hadPath) pathDropped.push(TYPE_LABEL[type]);
+
+    const server = { type, host: parsed.host };
+    if (parsed.protocol) server.protocol = parsed.protocol;
+    servers.push(server);
+  }
+
   const env = environments[currentEnvironmentIndex];
   env.name = name;
-  env.servers = [];
-  for (const type of ['development', 'staging', 'production']) {
-    const value = document.getElementById(`${type}-server`).value.trim();
-    if (value) env.servers.push({ type, host: value });
-  }
+  env.servers = servers;
 
   EnvironmentsStore.save(environments).then(() => {
     hasUnsavedChanges = false;
     populateEnvironmentList();
     originalEnvironmentData = JSON.parse(JSON.stringify(env));
-    showStatus('Environment saved');
+    // Show the cleaned-up values so what's on screen is what was saved.
+    for (const type of SERVER_TYPES) {
+      const server = servers.find((s) => s.type === type);
+      document.getElementById(`${type}-server`).value = server ? displayServer(server) : '';
+    }
+    showStatus(
+      pathDropped.length
+        ? `Environment saved. Only the host is used, so the path was removed from ${pathDropped.join(' and ')}`
+        : 'Environment saved',
+    );
   });
 }
 
@@ -290,18 +340,21 @@ function deleteCurrentEnvironment() {
 
 function createConfigFromHostname(hostname, url) {
   try {
-    // Hostnames with no dots (localhost), bare IPs, or :port are treated
-    // as development; anything else looks like a production hostname.
+    // `hostname` is the tab's host, port included. Hostnames with no dots
+    // (localhost), bare IPs, or a :port are treated as development;
+    // anything else looks like a production hostname.
     const looksLocal =
       !hostname.includes('.') ||
-      /^\d+\.\d+\.\d+\.\d+$/.test(hostname) ||
+      /^\d+\.\d+\.\d+\.\d+(:\d+)?$/.test(hostname) ||
       hostname.includes(':');
 
+    // Remember HTTPS so switching back lands on the scheme the site uses.
+    const known = { type: looksLocal ? 'development' : 'production', host: hostname };
+    if (url?.startsWith('https://')) known.protocol = 'https';
+
     const newEnvironment = {
-      name: hostname,
-      servers: looksLocal
-        ? [{ type: 'development', host: hostname }, { type: 'production',  host: '' }]
-        : [{ type: 'production',  host: hostname }, { type: 'development', host: '' }],
+      name: uniqueEnvironmentName(hostname),
+      servers: [known, { type: looksLocal ? 'production' : 'development', host: '' }],
     };
 
     environments.push(newEnvironment);
@@ -415,8 +468,11 @@ function showStatus(message, isError = false) {
   const statusElement = document.getElementById('status-message');
   statusElement.textContent = message;
   statusElement.className = isError ? 'error' : 'success';
-  setTimeout(() => {
+  // Longer messages (validation errors) stay up long enough to read, and
+  // a new message cancels the previous one's timer so it isn't cut short.
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => {
     statusElement.textContent = '';
     statusElement.className = '';
-  }, 3000);
+  }, isError || message.length > 40 ? 8000 : 3000);
 }

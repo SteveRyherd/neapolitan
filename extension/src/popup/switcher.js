@@ -8,6 +8,7 @@
 import ThemeManager from '../shared/theme-manager.js';
 import { Messages } from '../shared/messages.js';
 import { buildSwitchURL } from '../shared/rewrite.js';
+import { isHttpUrl } from '../shared/hosts.js';
 
 const EMOJI = {
   development: '🍫',
@@ -75,30 +76,23 @@ function loadStateForTab(tabId) {
       return;
     }
 
-    const { matchingServer, currentURL } = state;
+    const { matchingServer, servers, currentURL } = state;
     if (!matchingServer || !currentURL) {
       displayNoEnvironmentMessage();
       return;
     }
 
-    setTitle(`${matchingServer.name} Environment`);
-
-    chrome.runtime.sendMessage(
-      { action: Messages.GET_SERVERS, environmentName: matchingServer.name },
-      (servers) => {
-        if (tabId !== currentTabId) return;
-        displayEnvironmentServers(servers, matchingServer, currentURL);
-      },
-    );
+    // The worker sends the matched environment's own servers, so two
+    // environments that share a name can't be confused with each other.
+    displayEnvironmentServers(servers, matchingServer, currentURL);
   });
 }
 
 function displayEnvironmentServers(servers, currentServer, currentURL) {
   ThemeManager.applyEnvironmentStyling(currentServer.type);
 
-  // Replace the "<env name> Environment" heading from loadStateForTab with
-  // just the environment type — users want to see at a glance whether
-  // they're on Production, Staging, or Development.
+  // Head the popup with the environment type — users want to see at a
+  // glance whether they're on Production, Staging, or Development.
   setTitle(ENV_DISPLAY_NAMES[currentServer.type] ?? currentServer.name);
 
   const linkList = document.getElementById('link-list');
@@ -112,10 +106,15 @@ function displayEnvironmentServers(servers, currentServer, currentURL) {
   const renderable = servers.filter((s) => s.host?.trim());
 
   for (const server of renderable) {
-    linkList.appendChild(renderServerLink(server, currentServer, currentURL));
+    try {
+      linkList.appendChild(renderServerLink(server, currentServer, currentURL));
+    } catch (error) {
+      // One unreadable host shouldn't take the other buttons down with it.
+      console.error('Skipping server with invalid host:', server.host, error);
+    }
   }
 
-  linkList.appendChild(renderEditConfigLink(currentServer.name));
+  linkList.appendChild(renderEditConfigLink(currentServer));
 }
 
 function renderServerLink(server, currentServer, currentURL) {
@@ -135,11 +134,12 @@ function renderServerLink(server, currentServer, currentURL) {
 
   link.appendChild(content);
 
-  const targetUrl = buildSwitchURL(currentURL, server.host);
+  const targetUrl = buildSwitchURL(currentURL, server);
   link.href = targetUrl;
   link.title = targetUrl;
   link.dataset.url = targetUrl;
   link.addEventListener('click', loadEnvironment);
+  link.addEventListener('auxclick', loadEnvironment); // middle-click
 
   if (currentServer.type === server.type) {
     link.classList.add('active');
@@ -171,7 +171,7 @@ function renderBadge(serverType) {
   return badge;
 }
 
-function renderEditConfigLink(environmentName) {
+function renderEditConfigLink(currentServer) {
   const li = document.createElement('li');
   const link = document.createElement('a');
   link.textContent = 'Edit configuration';
@@ -183,7 +183,8 @@ function renderEditConfigLink(environmentName) {
     chrome.storage.local.set({
       pendingConfigAction: {
         action: 'edit',
-        environmentName,
+        environmentName: currentServer.name,
+        environmentIndex: currentServer.index,
         timestamp: Date.now(),
       },
     }, () => chrome.runtime.openOptionsPage());
@@ -194,14 +195,16 @@ function renderEditConfigLink(environmentName) {
 }
 
 function loadEnvironment(event) {
-  // Modifier-clicks (Ctrl/Cmd/middle-click) should open in a new tab.
-  if (event.ctrlKey || event.metaKey || event.button === 1) {
-    window.close();
-    return;
-  }
+  if (event.type === 'auxclick' && event.button !== 1) return;
 
   event.preventDefault();
   const targetUrl = this.dataset.url;
+
+  // Ctrl/Cmd-click and middle-click open the environment in a new tab.
+  if (event.ctrlKey || event.metaKey || event.button === 1) {
+    chrome.tabs.create({ url: targetUrl }, () => window.close());
+    return;
+  }
 
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     if (tabs?.length) {
@@ -215,24 +218,35 @@ function displayNoEnvironmentMessage() {
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     if (!tabs?.length) return;
 
-    const currentUrl = new URL(tabs[0].url);
-    const hostname = currentUrl.hostname;
-
-    setTitle('No matching environment');
-
     const linkList = document.getElementById('link-list');
     linkList.innerHTML = '';
 
-    const messageLi = document.createElement('li');
-    const message = document.createElement('div');
-    message.textContent = "Current site doesn't match any configured environments.";
-    message.style.padding = 'var(--spacing-md)';
-    message.style.color = 'var(--text-muted)';
-    messageLi.appendChild(message);
-    linkList.appendChild(messageLi);
+    // Browser pages (chrome://, about:, file://) can't be switched, so
+    // don't offer to create a configuration for them.
+    if (!isHttpUrl(tabs[0].url)) {
+      setTitle('Not a web page');
+      linkList.appendChild(renderMessage("This page can't be switched between environments."));
+      return;
+    }
 
+    // host, not hostname: the port is part of which server this is.
+    const hostname = new URL(tabs[0].url).host;
+
+    setTitle('No matching environment');
+
+    linkList.appendChild(renderMessage("Current site doesn't match any configured environments."));
     linkList.appendChild(renderCreateConfigLink(hostname, tabs[0].url));
   });
+}
+
+function renderMessage(text) {
+  const li = document.createElement('li');
+  const message = document.createElement('div');
+  message.textContent = text;
+  message.style.padding = 'var(--spacing-md)';
+  message.style.color = 'var(--text-muted)';
+  li.appendChild(message);
+  return li;
 }
 
 function renderCreateConfigLink(hostname, url) {

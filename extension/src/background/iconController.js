@@ -7,18 +7,15 @@
  */
 
 import { IconSetRegistry } from '../shared/iconSetRegistry.js';
+import { isHttpUrl } from '../shared/hosts.js';
 import { getEnvironmentServer } from './matcher.js';
-import { state } from './state.js';
+import { ready, state } from './state.js';
 
 const EMOJI = {
   development: '🍫',
   staging: '🍓',
   production: '🍦',
 };
-
-function isHttpUrl(url) {
-  return typeof url === 'string' && (url.startsWith('http://') || url.startsWith('https://'));
-}
 
 function tooltipFor(matchingServer, settings) {
   if (!matchingServer) return 'No Environment Match';
@@ -45,32 +42,43 @@ export function updateExtensionIcon(tabId, matchingServer, settings) {
   });
 }
 
+/** Match a tab's URL against the current config. Undefined for non-HTTP. */
+function matchFor(tabUrl) {
+  if (!isHttpUrl(tabUrl)) return undefined;
+  try {
+    return getEnvironmentServer(new URL(tabUrl).host, state.environments);
+  } catch (error) {
+    console.error('Error checking URL:', error);
+    return undefined;
+  }
+}
+
 /**
  * chrome.tabs.onUpdated listener. Reacts to both full page loads and
  * SPA-style pushState navigations (changeInfo.url present).
+ *
+ * Non-HTTP URLs (chrome://, about:, file://) still get an icon update so
+ * a previously matched tab doesn't keep showing its old environment.
  */
-export function handleTabUpdated(tabId, changeInfo, tab) {
+export async function handleTabUpdated(tabId, changeInfo, tab) {
   if (!changeInfo.url && changeInfo.status !== 'loading') return;
   if (!tab.url) return;
 
-  // Non-HTTP URLs (chrome://, about:, file://) still need an icon update
-  // so a previously matched tab doesn't keep showing its old environment.
-  if (!isHttpUrl(tab.url)) {
-    state.matchingServer = undefined;
-    state.currentURL = null;
-    state.tabID = tabId;
-    updateExtensionIcon(tabId, undefined, state.settings);
-    return;
-  }
+  await ready;
 
-  try {
-    const currentURL = new URL(tab.url);
-    const matchingServer = getEnvironmentServer(currentURL.hostname, state.environments);
-    state.currentURL = currentURL;
-    state.tabID = tabId;
-    state.matchingServer = matchingServer;
-    updateExtensionIcon(tabId, matchingServer, state.settings);
-  } catch (error) {
-    console.error('Error checking URL:', error);
-  }
+  const matchingServer = matchFor(tab.url);
+  state.matchingServer = matchingServer;
+  state.currentURL = isHttpUrl(tab.url) ? tab.url : null;
+  state.tabID = tabId;
+  updateExtensionIcon(tabId, matchingServer, state.settings);
+}
+
+/** Repaint every open tab's icon, e.g. after the configuration changes. */
+export function refreshAllTabs() {
+  chrome.tabs.query({}, (tabs) => {
+    for (const tab of tabs ?? []) {
+      if (tab.id == null || !tab.url) continue;
+      updateExtensionIcon(tab.id, matchFor(tab.url), state.settings);
+    }
+  });
 }

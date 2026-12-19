@@ -1,75 +1,101 @@
 /**
- * Hostname → environment matching. Pure functions over a passed-in
- * environments list so they're trivially testable.
+ * Host → environment matching. Pure functions over a passed-in
+ * environments list so they're trivially testable (see tests/).
  */
 
-function splitHostPort(value) {
-  if (!value.includes(':')) return { host: value, port: '' };
-  const [host, port] = value.split(':');
-  return { host, port };
-}
+import { parseServerInput, splitHostPort } from '../shared/hosts.js';
 
-function stripWww(host) {
-  return host.replace(/^www\./, '');
+function stripWww(name) {
+  return name.replace(/^www\./, '');
 }
 
 /**
- * Find the configured environment that matches a given hostname.
+ * How well a configured server matches the tab's host. Higher is better;
+ * 0 is no match.
  *
- * Tried in order: exact host+port → host-only (ignore port) →
- * subdomain → LexisNexis-specific patterns.
+ *   4  same host, same port (or neither has one)
+ *   3  same host, server configured without a port (any port matches)
+ *   2  tab is a subdomain of the server's host
+ *   1  same host, different port (dev servers on variable ports)
+ */
+function rank(tab, server) {
+  if (tab.name === server.name) {
+    if (tab.port === server.port) return 4;
+    return server.port ? 1 : 3;
+  }
+  if (tab.name.endsWith('.' + server.name) && (!server.port || server.port === tab.port)) {
+    return 2;
+  }
+  return 0;
+}
+
+/**
+ * Find the configured server that best matches a tab's host.
  *
- * @param {string} host - hostname (optionally with :port)
+ * The most specific match wins regardless of the order things were
+ * configured in: an exact host beats a parent domain, and a longer parent
+ * domain beats a shorter one. Ties go to whichever comes first.
+ *
+ * @param {string} host - the tab's `URL.host` (hostname plus optional :port)
  * @param {Array} environments - the configured environments list
- * @returns {Object|undefined} { name, type, host } of the match
+ * @returns {Object|undefined} { name, index, type, host, protocol } of the match
  */
 export function getEnvironmentServer(host, environments) {
   if (!host) return undefined;
 
-  const { host: hostname, port } = splitHostPort(host);
-  const baseHost = stripWww(hostname);
+  const tabParts = splitHostPort(host.toLowerCase());
+  const tab = { name: stripWww(tabParts.name), port: tabParts.port };
 
-  for (const environment of environments) {
-    for (const server of environment.servers) {
-      const { host: serverHost, port: serverPort } = splitHostPort(server.host);
-      const baseServerHost = stripWww(serverHost);
+  let best;
+  let bestRank = 0;
+  let bestLength = 0;
 
-      const match =
-        // Exact host + matching (or both-absent) port
-        (baseHost === baseServerHost && (port === serverPort || (!port && !serverPort))) ||
-        // Host match, ignoring port (useful for dev servers on variable ports)
-        baseHost === baseServerHost ||
-        // Subdomain match
-        baseHost.endsWith('.' + baseServerHost) ||
-        // LexisNexis-specific subdomain conventions
-        baseHost === baseServerHost + '.lexisnexis.com' ||
-        baseHost === baseServerHost + '.lexis-nexis.com';
+  (environments ?? []).forEach((environment, index) => {
+    for (const server of environment.servers ?? []) {
+      const parsed = parseServerInput(server.host);
+      if (!parsed) continue;
 
-      if (match) {
-        return {
+      const parts = splitHostPort(parsed.host);
+      const name = stripWww(parts.name);
+      const score = rank(tab, { name, port: parts.port });
+      if (!score) continue;
+
+      if (score > bestRank || (score === bestRank && name.length > bestLength)) {
+        bestRank = score;
+        bestLength = name.length;
+        best = {
           name: environment.name,
+          index,
           type: server.type,
-          host: server.host,
+          host: parsed.host,
+          protocol: server.protocol ?? parsed.protocol ?? undefined,
         };
       }
     }
-  }
-  return undefined;
+  });
+
+  return best;
 }
 
 /**
- * Returns servers for an environment, deduplicated by type so the popup
- * never shows two "Development" buttons even if the user accidentally
- * configured two.
+ * One server per type, so the popup never shows two "Development" buttons
+ * even if stored data somehow holds two.
  */
-export function getServers(environmentName, environments) {
-  const env = environments.find((e) => e.name === environmentName);
-  if (!env) return [];
-
+function dedupeByType(servers) {
   const seen = new Set();
-  return env.servers.filter((server) => {
+  return (servers ?? []).filter((server) => {
     if (seen.has(server.type)) return false;
     seen.add(server.type);
     return true;
   });
+}
+
+/** Servers of the environment at `index` (as returned in a match). */
+export function getServersAt(index, environments) {
+  return dedupeByType(environments?.[index]?.servers);
+}
+
+/** Servers of the first environment with this name. Prefer getServersAt. */
+export function getServers(environmentName, environments) {
+  return dedupeByType(environments.find((e) => e.name === environmentName)?.servers);
 }

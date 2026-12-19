@@ -159,6 +159,12 @@ input[type="text"]:focus {
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
+.field-hint {
+  margin: 0 0 var(--spacing-md);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
 /* Button styles (custom options page styles) */
 .add-button {
   width: 100%;

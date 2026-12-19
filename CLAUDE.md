@@ -8,7 +8,13 @@ Neapolitan is a Manifest V3 browser extension that switches the active tab betwe
 
 ## Build & run
 
-There is no test suite and no `npm` step. The repo has two shell builders that produce a clean copy of the extension under `build/`:
+There is no `npm` step. Tests for the matcher, URL rewriter, host parsing, and service-worker cold start use Node's built-in runner — run them after touching any of those:
+
+```sh
+node --test tests/*.test.mjs
+```
+
+The repo has two shell builders that produce a clean copy of the extension under `build/`:
 
 ```sh
 ./build-chrome.sh   # → build/chrome/ + build/neapolitan-<version>.zip
@@ -23,17 +29,25 @@ For day-to-day development, **do not** build first — load `extension/` directl
 
 - **`extension/src/background.js`** — MV3 service worker. Owns the canonical `state` object (current tab's matching server, environments list, settings), listens on `chrome.tabs.onUpdated` to detect environment matches, drives icon/tooltip updates, and handles `chrome.commands.onCommand` for the keyboard shortcuts that perform the actual URL rewrite. It is also the message broker — both UI surfaces send `chrome.runtime.sendMessage({ action: ... })` to read/write state.
 - **`extension/src/popup/`** — toolbar popup (`switcher.html` / `switcher.js`). Asks the worker for current state on open, renders environment buttons.
-- **`extension/src/options/`** — full options page (`options.html` / `options.js`) opened in a tab. Edits the environments list and settings, persists via `chrome.storage.local`, then sends `environmentsUpdated` / `settingsUpdated` so the worker re-reads.
+- **`extension/src/options/`** — full options page (`options.html` / `options.js`) opened in a tab. Edits the environments list and settings and persists via `chrome.storage.local`; the worker picks changes up through `chrome.storage.onChanged`.
 
-Persistent state lives in `chrome.storage.local` under two keys: `environments` (array) and `appSettings` (object). The worker re-hydrates from storage on each cold start via `initializeEnvironments()`.
+Persistent state lives in `chrome.storage.local` under two keys: `environments` (array) and `appSettings` (object). The worker re-hydrates from storage on each cold start (`background/state.js`).
 
-### Shared theme module
+**Every worker handler must `await ready`** (exported from `background/state.js`) before reading `state`. The worker is restarted by the very event it then handles, and that event arrives before the storage read finishes — without the await, shortcuts and the popup see an empty environments list. For the same reason the options page reads `chrome.storage` directly instead of asking the worker: it writes the whole list back on save, so starting from an empty list would erase the user's configuration.
 
-`extension/src/shared/theme-manager.js` is an ES module imported **dynamically** (`await import(...)`) from popup and options. Service workers can't load it, so `background.js` keeps its own copy of the settings shape inline. If you add a new setting, update **both**: the `DEFAULT_SETTINGS` in `theme-manager.js` and the `state.settings` defaults at the top of `background.js`.
+### Settings and themes
+
+`extension/src/shared/settings.js` is the single source of truth for the settings shape, defaults, and migrations; the worker, popup, and options page all go through it. `shared/theme-manager.js` layers DOM theming on top and can't be imported by the service worker (no DOM).
 
 ### Environment matching
 
-`getEnvironmentServer(host)` in `background.js` is the matcher. It strips `www.`, splits host:port, and tries direct match → host-without-port match → subdomain (`endsWith('.' + serverHost)`) → a LexisNexis-specific pattern. Order matters: the first hit wins. The default environments list is the `DEFAULT_ENVIRONMENTS` const at the top of `background.js`; `extension/src/environments.js` is a stale leftover and not imported anywhere.
+`getEnvironmentServer(host, environments)` in `background/matcher.js` is the matcher. Pass it the tab's `URL.host` (port included), not `hostname`. It ignores a leading `www.` and picks the **most specific** match rather than the first: same host and port → same host where the server has no port → subdomain of the server's host (longest wins) → same host on a different port. A match carries the `index` of its environment; use `getServersAt(index, …)` rather than looking environments up by name, since names aren't unique.
+
+### Stored servers and host input
+
+A server is `{ type, host, protocol? }`: `host` is a lowercase `hostname[:port]`, `protocol` is set only when the user typed a scheme. The options page cleans input through `parseServerInput()` in `shared/hosts.js` on save (accepts a pasted URL, drops the path, lowercases). Data saved by 1.0.x holds the raw typed string in `host`, so the matcher and rewriter also run every stored host through `parseServerInput()` — don't compare `server.host` directly. Paths are not part of matching.
+
+The default environments list lives in `background/defaultEnvironments.js`.
 
 ### Per-environment icons (do not "clean up")
 
@@ -53,4 +67,4 @@ Persistent state lives in `chrome.storage.local` under two keys: `environments` 
 
 ## URL rewrite contract
 
-When switching environments, the worker constructs `http://${targetServer.host}${url.pathname}${url.search}${url.hash}` — always `http://`, letting the server redirect to HTTPS as needed. Preserve this behavior when touching the navigation path; users rely on path/query/hash carrying across environments.
+`buildSwitchURL(currentUrl, server)` in `shared/rewrite.js` builds `${protocol}://${host}${pathname}${search}${hash}`. The protocol is the one the server was configured with; when none was given it is `http://`, letting the server redirect to HTTPS as needed (local dev servers often have no valid cert). Preserve both halves of this when touching the navigation path; users rely on path/query/hash carrying across environments.

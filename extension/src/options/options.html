@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <title>Neapolitan Domain Switcher</title>
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../shared/fonts.css">
   <!-- New CSS architecture -->
   <link rel="stylesheet" href="../shared/design-system.css">
   <link rel="stylesheet" href="../shared/themes.css">
@@ -194,28 +194,20 @@
           </div>
           
           <h3>Servers</h3>
+          <p class="field-hint">Enter a host, or paste a URL. Start with <code>https://</code> for a server that only answers on HTTPS; otherwise switching uses <code>http://</code> and lets the server redirect.</p>
           <div class="form-group">
             <label for="development-server">Development:</label>
-            <div class="input-prefix-wrapper">
-              <span class="input-prefix">http(s)://</span>
-              <input type="text" id="development-server" name="development-server">
-            </div>
+            <input type="text" id="development-server" name="development-server" placeholder="localhost:3000" spellcheck="false" autocapitalize="off" autocomplete="off">
           </div>
           
           <div class="form-group">
             <label for="staging-server">Staging (optional):</label>
-            <div class="input-prefix-wrapper">
-              <span class="input-prefix">http(s)://</span>
-              <input type="text" id="staging-server" name="staging-server">
-            </div>
+            <input type="text" id="staging-server" name="staging-server" placeholder="https://staging.example.com" spellcheck="false" autocapitalize="off" autocomplete="off">
           </div>
           
           <div class="form-group">
             <label for="production-server">Production:</label>
-            <div class="input-prefix-wrapper">
-              <span class="input-prefix">http(s)://</span>
-              <input type="text" id="production-server" name="production-server">
-            </div>
+            <input type="text" id="production-server" name="production-server" placeholder="example.com" spellcheck="false" autocapitalize="off" autocomplete="off">
           </div>
           
           <div class="button-container">
@@ -394,10 +386,10 @@
             <div class="nutrition-license">
               <p><strong>Licensed Under:</strong> <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a></p>
               <div class="license-badges">
-                <img src="https://mirrors.creativecommons.org/presskit/icons/cc.svg" alt="CC">
-                <img src="https://mirrors.creativecommons.org/presskit/icons/by.svg" alt="BY">
-                <img src="https://mirrors.creativecommons.org/presskit/icons/nc.svg" alt="NC">
-                <img src="https://mirrors.creativecommons.org/presskit/icons/sa.svg" alt="SA">
+                <img src="../../icons/cc/cc.svg" alt="CC">
+                <img src="../../icons/cc/by.svg" alt="BY">
+                <img src="../../icons/cc/nc.svg" alt="NC">
+                <img src="../../icons/cc/sa.svg" alt="SA">
               </div>
             </div>
             

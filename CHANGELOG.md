@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Saved environments could be wiped: opening the options page just after the browser had been idle showed an empty list, and saving then replaced the stored configuration
+- Keyboard shortcuts and the popup sometimes did nothing, or reported "No matching environment", on first use after the browser had been idle
+- Hosts entered with a trailing slash, a pasted `https://`, or capital letters never matched; they are now cleaned up on save, and hosts saved by earlier versions match without re-saving
+- A host entered with a path produced a broken URL when switching; the path is now removed on save, with a notice
+- Servers on the same host but different ports (`localhost:3000` / `localhost:4000`) were all treated as the first one
+- "Create Configuration" dropped the port, so a configuration made from `localhost:3000` switched back to port 80
+- When two configured hosts both matched (for example `example.com` and `app.example.com`), the first one listed won; the most specific now wins
+- Two environments with the same name showed the first one's servers for both
+- Choosing Dark Mode by hand reverted to the previous theme
+- Toolbar icons on already-open tabs did not update after changing the configuration
+- Middle-click and Ctrl/Cmd-click in the popup now open the environment in a new tab
+- The popup no longer offers to create a configuration for browser pages such as `chrome://extensions`
+
+### Changed
+- Entering a server with `https://` makes switching go straight to HTTPS for that server; servers entered without a scheme still use `http://`
+- The options page rejects an invalid host, or the same host entered twice in one environment, instead of saving it
+- The Poppins font is now bundled with the extension; the popup and options page no longer request it from Google Fonts
+- The Creative Commons badges on the Credits tab are bundled too, so the extension's own pages make no third-party requests
+- Removed a leftover matching rule specific to `lexisnexis.com` hosts
+- Added tests for matching, URL rewriting, and service-worker start-up (`node --test tests/*.test.mjs`)
+
 ### Added
 - Landing page at [neapolitan.page](https://neapolitan.page) (Cloudflare Pages, source in `/docs/`)
 - Custom 404 page with original dropped-cone artwork

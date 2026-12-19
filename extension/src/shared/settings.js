@@ -15,8 +15,6 @@ const DEFAULTS = Object.freeze({
   followSystemTheme: true,
   showEmojiIcons: true,
   iconSet: 'default',
-  autoDetectEnvironments: true,
-  preservePathQuery: true,
 });
 
 /** Merge stored settings onto defaults and apply migrations. */

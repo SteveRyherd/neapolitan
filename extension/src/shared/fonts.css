@@ -1,0 +1,32 @@
+/*
+ * Poppins, bundled with the extension so no page ever requests it from a
+ * font service (PRIVACY.md promises no third-party requests).
+ *
+ * Latin subset, weights 400/500/600 — the three the UI uses. Characters
+ * outside the subset fall back to the system font in the --font-family
+ * stack. Licensed under the SIL Open Font License; see fonts/OFL.txt.
+ */
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('fonts/poppins-400.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('fonts/poppins-500.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('fonts/poppins-600.woff2') format('woff2');
+}

@@ -7,9 +7,10 @@
  * users may still have bindings under earlier-version aliases.
  */
 
+import { isHttpUrl } from '../shared/hosts.js';
 import { buildSwitchURL } from '../shared/rewrite.js';
-import { getEnvironmentServer, getServers } from './matcher.js';
-import { state } from './state.js';
+import { getEnvironmentServer, getServersAt } from './matcher.js';
+import { ready, state } from './state.js';
 
 const COMMAND_TYPE_MAP = {
   // Current manifest keys (sort as 1/2/3 alphabetically).
@@ -30,15 +31,13 @@ const COMMAND_TYPE_MAP = {
   'alt-v-production':           'production',
 };
 
-function isHttpUrl(url) {
-  return typeof url === 'string' && (url.startsWith('http://') || url.startsWith('https://'));
-}
-
-export function handleCommand(command) {
+export async function handleCommand(command) {
   if (command === '_execute_action') return; // browser opens the popup itself
 
   const targetType = COMMAND_TYPE_MAP[command];
   if (!targetType) return;
+
+  await ready;
 
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     const tab = tabs?.[0];
@@ -46,15 +45,15 @@ export function handleCommand(command) {
 
     try {
       const url = new URL(tab.url);
-      const matchingServer = getEnvironmentServer(url.hostname, state.environments);
+      const matchingServer = getEnvironmentServer(url.host, state.environments);
       if (!matchingServer) return;
       if (matchingServer.type === targetType) return; // already there
 
-      const servers = getServers(matchingServer.name, state.environments);
+      const servers = getServersAt(matchingServer.index, state.environments);
       const targetServer = servers.find((s) => s.type === targetType);
       if (!targetServer?.host) return;
 
-      chrome.tabs.update(tab.id, { url: buildSwitchURL(tab.url, targetServer.host) });
+      chrome.tabs.update(tab.id, { url: buildSwitchURL(tab.url, targetServer) });
     } catch (error) {
       console.error('Error processing keyboard shortcut:', error);
     }

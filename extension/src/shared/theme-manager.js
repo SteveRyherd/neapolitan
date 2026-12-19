@@ -83,9 +83,10 @@ async function initialize() {
 
 async function saveSettings(partial) {
   const toSave = { ...partial };
-  // Explicit theme picks also bump the user preference so a later system
-  // dark-mode override knows what to restore to when the system flips back.
-  if (toSave.theme && toSave.theme !== 'dark') {
+  // `theme` here is always the user's own pick from the selector (the
+  // system-dark override is applied via applyTheme and never saved), so
+  // it becomes the preference — including when the pick is Dark Mode.
+  if (toSave.theme) {
     toSave.userPreferredTheme = toSave.theme;
   }
   cached = await Settings.save(toSave);
